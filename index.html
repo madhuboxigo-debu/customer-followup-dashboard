@@ -1,14 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tag Desk | Customer dashboard</title><link rel="stylesheet" href="./style.css?v=cloud2"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tag Desk | Customer dashboard</title><link rel="stylesheet" href="./style.css?v=reports1"></head>
 <body>
 <aside class="side"><div class="brand"><span class="mark">▦</span><div>Tag Desk<small>Customer tag workspace</small></div></div><div class="sidecaption">WORKSPACE</div>
-<nav id="nav"></nav><div class="sidecaption">DATA TOOLS</div><button id="sideImport">↑ &nbsp; Import data</button><button id="sideExport">↓ &nbsp; Export CSV</button><button id="clearAll" data-clear-all="1" class="dangerLink">⌫ &nbsp; Remove all data</button>
+<nav id="nav"></nav><div class="sidecaption">DATA TOOLS</div><button id="sideImport">↑ &nbsp; Import data</button><button id="sideReports">▤ &nbsp; Reports</button><button id="sideExport">↓ &nbsp; Export CSV</button><button id="clearAll" data-clear-all="1" class="dangerLink">⌫ &nbsp; Remove all data</button>
 <div class="sidebottom"><i></i><div>Customer database<small id="dbLabel">Connecting…</small></div></div></aside>
 <main><header><div class="crumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><div class="headright"><div class="live" id="dbStatus">● &nbsp; Database</div><button id="cloudAccount" type="button">Account</button></div></header>
 <div class="content">
 <section class="hero"><div><div class="overline">CUSTOMER MANAGEMENT</div><h1 id="title">Customer overview</h1><p id="subtitle">Your customer portfolio by tag.</p></div><div class="heroactions"><button id="import">↑ Import data</button><button id="add" class="outline">＋ Add customer</button></div></section>
 <div id="error" class="warning" hidden></div>
 <div id="metrics" class="stats"></div>
+<section id="reports" class="box reportbox" hidden><div class="boxhead"><div><div class="eyebrow">CUSTOMER DATA EXPORT</div><h2>Download a date range</h2><p>Choose a date field and range to download matching customer records as CSV.</p></div></div><form id="reportForm" class="reportform"><label>Date field<select id="reportDateField"><option value="updatedAt">Last updated</option><option value="createdAt">Date added</option><option value="moveIn">Move-in date</option><option value="lastInvoice">Last invoice date</option><option value="nextFollowUp">Next follow-up date</option></select></label><label>From<input id="reportFrom" type="date" required></label><label>To<input id="reportTo" type="date" required></label><button class="mainbtn">Prepare report</button></form><div id="reportResult" class="reportResult" hidden></div></section>
 <section id="charts" class="charts"><div class="box chartbox"><div class="eyebrow">PORTFOLIO</div><h2>Customers by category</h2><div id="donutArea" class="donutArea"></div></div>
 <div class="box chartbox"><div class="eyebrow">INVOICE STATUS</div><h2>Payment tracking</h2><div id="aging" class="aging"></div></div>
 <div id="tagBox" class="box chartbox"><div class="eyebrow">CUSTOMER TAGS</div><h2>Tag breakdown</h2><div id="tagChart" class="tagChart"></div></div></section>
@@ -24,7 +25,7 @@
 </div><div class="dialogfoot"><button type="button" data-close="customerDialog">Cancel</button><button class="mainbtn">Save customer</button></div></form></dialog>
 <dialog id="importDialog"><form id="importForm"><div class="dialoghead"><h2>Import customer data</h2><button type="button" data-close="importDialog">✕</button></div><div class="dialogbody"><p>Choose an Excel .xlsx or CSV file with a Name column. Select SOD or LOD below to assign that category to the sheet. Matching customers are updated using Contact ID, customer number, email or a unique name. Fields absent from the file are retained.</p><label class="filepick">Choose file<input id="file" type="file" accept=".xlsx,.csv"></label><div id="sheetChoices"></div><p id="preview" role="status"></p></div><div class="dialogfoot"><button type="button" data-close="importDialog">Cancel</button><button class="mainbtn" id="confirmImport" disabled>Import records</button></div></form></dialog>
 <dialog id="followDialog"><form id="followForm"><div class="dialoghead"><h2>Customer follow-up</h2><button type="button" data-close="followDialog">✕</button></div><div class="dialogbody"><h3 id="followName"></h3><label>Contact date<input id="contactDate" type="date" required></label><label>Follow-up remarks<textarea id="followRemarks" rows="4" required></textarea></label><label>Next follow-up date<input id="nextDate" type="date"></label><div id="history"></div></div><div class="dialogfoot"><button type="button" data-close="followDialog">Close</button><button class="mainbtn">Save follow-up</button></div></form></dialog>
-<div id="toast" role="status"></div><script src="./local.js?v=6"></script><script src="./importer.js?v=5"></script><script src="./cloud.js?v=3"></script><script src="./app.js?v=monthly5"></script>
+<div id="toast" role="status"></div><script src="./local.js?v=reports1"></script><script src="./importer.js?v=5"></script><script src="./cloud.js?v=reports1"></script><script src="./app.js?v=reports1"></script>
 </body></html>
 
 

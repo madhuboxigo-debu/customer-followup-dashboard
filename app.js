@@ -42,17 +42,19 @@ function filterMatch(c){
 }
 async function reload(){if(pendingWrites)return;customers=await api('/api/customers');$('error').hidden=true;render(!!document.activeElement?.matches('[data-cell]'));}
 function render(skipRows=false){
- const overview=view==='Overview',tagReport=view==='Customer tag';
+ const overview=view==='Overview',tagReport=view==='Customer tag',reports=view==='Reports';
  const scope=customers.filter(c=>overview?true:tagReport?hasTag(c,reportTag):customerCategories.includes(view)?rowCategory(c)===view:true);
  const tags=new Map(),executives=new Map();
  for(const c of scope){
   for(const t of tagNames(c)){const key=t.toLowerCase(),it=tags.get(key)||{name:t,count:0,balance:0};it.count++;it.balance+=Number(c.balance)||0;tags.set(key,it);}
   if(c.collectionExecutive){const e=executives.get(c.collectionExecutive)||{name:c.collectionExecutive,count:0,balance:0};e.count++;e.balance+=Number(c.balance)||0;executives.set(c.collectionExecutive,e);}
  }
- $('directory').hidden=overview;
+ $('directory').hidden=overview||reports;
+ $('reports').hidden=!reports;
+ $('metrics').hidden=reports;
  const title=overview?'Overview':tagReport?reportTag+' report':view;
  $('crumb').textContent=title;$('title').textContent=overview?'Customer overview':title;
- $('subtitle').textContent=overview?'An at-a-glance summary of all '+customers.length+' customer records. Click a card or chart segment to open matching details.':tagReport?'Report for customers tagged '+reportTag+' · '+scope.length+' records.': 'Customer records and contact details.';
+ $('subtitle').textContent=overview?'An at-a-glance summary of all '+customers.length+' customer records. Click a card or chart segment to open matching details.':tagReport?'Report for customers tagged '+reportTag+' · '+scope.length+' records.':reports?'Export customer rows for a selected date range.':'Customer records and contact details.';
  $('gridTitle').textContent=overview?'Customer directory':title+' details';
  $('nav').innerHTML=['Overview','All customers',...customerCategories].map((s,i)=>'<button data-view="'+esc(s)+'" class="'+(view===s?'active':'')+'"><span>'+['▦','▤','●','◈','◷','◇'][i]+' &nbsp; '+esc(s)+'</span>'+(i>=2&&!tagReport?'<small>'+customers.filter(c=>rowCategory(c)===s).length+'</small>':'')+'</button>').join('');
  const year=String(new Date().getFullYear());
@@ -71,7 +73,7 @@ function render(skipRows=false){
  $('filterNotice').innerHTML=detailFilter?'Showing '+esc(detailFilter.label)+' <button id="clearDetailFilter">Clear dashboard filter</button>':'';
  $('filterNotice').hidden=!detailFilter;
  if(!skipRows)renderRows();
- $('charts').hidden=!overview&&!tagReport;
+ $('charts').hidden=reports||(!overview&&!tagReport);
  $('tagBox').hidden=tagReport;
  if(overview||tagReport)drawDashboard([...tags.values()], [...executives.values()],dueCount,scope,tagReport);
 }
@@ -152,12 +154,15 @@ $('file').onchange=async e=>{
  $('sheetChoices').onchange=preview;preview();}catch(err){$('preview').textContent=err.message;}
 };
 $('importForm').onsubmit=async e=>{e.preventDefault();const rows=selectedRows();if(!rows.length)return;$('confirmImport').disabled=true;try{const result=await api('/api/import','POST',rows);$('importDialog').close();view='Overview';await reload();toast(result.added+' added, '+result.updated+' updated'+(result.skipped?', '+result.skipped+' skipped':''));}catch(err){$('preview').textContent=err.message;$('confirmImport').disabled=false;}};
-function exportCsv(){
+function csvForRows(rows){
  const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
- const csv=[ [...fieldOrder.map(k=>fieldLabels[k]),'Follow-up log'],...customers.map(c=>[...fieldOrder.map(k=>k==='followup'?historyOf(c).length:k==='balance'||k==='receivables'||k==='unusedCredits'?c[k]:c[k]),JSON.stringify(historyOf(c))])].map(r=>r.map(quote).join(',')).join('\r\n');
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='category-customers.csv';a.click();URL.revokeObjectURL(a.href);
+ return [ [...fieldOrder.map(k=>fieldLabels[k]),'Date added','Last updated','Follow-up log'],...rows.map(c=>[...fieldOrder.map(k=>k==='followup'?historyOf(c).length:c[k]),c.createdAt||'',c.updatedAt||'',JSON.stringify(historyOf(c))])].map(r=>r.map(quote).join(',')).join('\r\n');
 }
+function downloadCsv(rows,filename){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csvForRows(rows)],{type:'text/csv'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
+function exportCsv(){downloadCsv(customers,'category-customers.csv');}
 $('export').onclick=$('sideExport').onclick=exportCsv;
+$('sideReports').onclick=()=>{view='Reports';detailFilter=null;$('search').value='';$('reportResult').hidden=true;render();};
+$('reportForm').onsubmit=e=>{e.preventDefault();const from=$('reportFrom').value,to=$('reportTo').value,field=$('reportDateField').value;if(from>to){$('reportResult').hidden=false;$('reportResult').textContent='The start date must be on or before the end date.';return;}const rows=customers.filter(c=>{const value=String(c[field]||'').slice(0,10);return value&&value>=from&&value<=to;});$('reportResult').hidden=false;$('reportResult').innerHTML='<span>'+rows.length+' customer records match '+esc(from)+' to '+esc(to)+'.</span> <button type="button" id="downloadReport" class="mainbtn">↓ Download CSV</button>';document.getElementById('downloadReport').onclick=()=>downloadCsv(rows,'customer-report-'+from+'-to-'+to+'.csv');};
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.close){if(d.close==='columnsDialog')cancelColumnEdit();$(d.close).close();return;}

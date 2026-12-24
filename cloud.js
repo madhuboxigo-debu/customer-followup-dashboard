@@ -16,7 +16,7 @@
     nextFollowUp: 'next_follow_up', followups: 'followups', name: 'name', number: 'number',
     email: 'email', phone: 'phone', tags: 'tags', remarks: 'remarks'
   };
-  const fromDb = row => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'owner_id' && k !== 'created_at' && k !== 'updated_at').map(([k,v]) => [Object.keys(fields).find(x => fields[x] === k) || k, v]));
+  const fromDb = row => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'owner_id').map(([k,v]) => [k === 'created_at' ? 'createdAt' : k === 'updated_at' ? 'updatedAt' : Object.keys(fields).find(x => fields[x] === k) || k, v]));
   const toDb = row => Object.fromEntries(Object.entries(row || {}).filter(([k]) => fields[k] || k === 'id').map(([k,v]) => [fields[k] || k, k === 'followups' && typeof v === 'string' ? JSON.parse(v || '[]') : v]));
   const authHeaders = () => ({ apikey: KEY, Authorization: `Bearer ${session?.access_token || KEY}`, 'Content-Type': 'application/json' });
   async function refreshSession() {

@@ -46,7 +46,7 @@
   if(url==='/api/preferences'&&method==='PUT'){localStorage.setItem('CustomerDeskColumns',JSON.stringify(data.columns));return {columns:data.columns};}
   if(url==='/api/customers'&&method==='GET')return transaction('readonly',(s,set)=>{const r=s.getAll();r.onsuccess=()=>set(r.result.reverse());});
   if(url==='/api/clear'&&method==='POST')return transaction('readwrite',(s,set)=>{const r=s.count();r.onsuccess=()=>{s.clear();set({count:r.result});};});
-  if(url==='/api/customers'&&method==='POST'){const c=clean(data);return transaction('readwrite',(s,set)=>{const r=s.add(c);r.onsuccess=()=>set({...c,id:r.result});});}
+  if(url==='/api/customers'&&method==='POST'){const now=new Date().toISOString(),c={...clean(data),createdAt:now,updatedAt:now};return transaction('readwrite',(s,set)=>{const r=s.add(c);r.onsuccess=()=>set({...c,id:r.result});});}
   if(url==='/api/import'&&method==='POST'){
    if(!Array.isArray(data)||data.length>10000)throw Error('Invalid import');
    const rows=data.map(r=>({...r,validated:clean(r)}));
@@ -73,11 +73,11 @@
        const changes=Object.fromEntries(fields.filter(k=>Object.hasOwn(incoming,k)).map(k=>[k,incoming[k]]));
        let j=0;function saveMatch(){
         if(j===matches.length){updated++;next();return;}
-        const match=matches[j++],merged={...match,...changes,id:match.id},put=s.put(merged);
+        const match=matches[j++],merged={...match,...changes,id:match.id,createdAt:match.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()},put=s.put(merged);
         put.onsuccess=()=>{unindex(match);index(merged);saveMatch();};
        }saveMatch();
       }else{
-       const add=s.add(incoming);add.onsuccess=()=>{index({...incoming,id:add.result});added++;next();};
+       const now=new Date().toISOString(),stored={...incoming,createdAt:now,updatedAt:now};const add=s.add(stored);add.onsuccess=()=>{index({...stored,id:add.result});added++;next();};
       }
      }
      next();
@@ -85,7 +85,7 @@
    });
   }
   const m=url.match(/^\/api\/customers\/(\d+)$/);
-  if(m&&method==='PUT'){const c={...clean(data),id:Number(m[1])};return transaction('readwrite',(s,set)=>{s.put(c);set(c);});}
+  if(m&&method==='PUT'){return transaction('readwrite',(s,set)=>{const r=s.get(Number(m[1]));r.onsuccess=()=>{const old=r.result,c={...clean(data),id:Number(m[1]),createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};s.put(c);set(c);};});}
   if(m&&method==='DELETE')return transaction('readwrite',(s,set)=>{s.delete(Number(m[1]));set({ok:true});});
   throw Error('Unknown operation');
  };
