@@ -143,7 +143,7 @@ function selectedRows(){return importSheets.flatMap((s,i)=>{
  const category=document.querySelector('[data-sheet-category="'+i+'"]')?.value;
  return category?s.records.map(r=>({...r,category,_provided:[...new Set([...(r._provided||[]),'category'])]})):s.records;
 });}
-function preview(){const n=selectedRows().length;$('preview').textContent=n+' records selected. Matching customers will be updated and new customers added.';$('confirmImport').disabled=!n||n>10000;}
+function preview(){const n=selectedRows().length;$('preview').textContent=n+' records selected. New customers will be added; matching customers will update from filled cells. Existing customers and saved values in blank cells will be kept.';$('confirmImport').disabled=!n||n>10000;}
 $('file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;importSheets=[];$('sheetChoices').innerHTML='';$('confirmImport').disabled=true;$('preview').textContent='Reading file…';
  try{const sheets=await readCustomerFile(file);importSheets=sheets.map(s=>({name:s.name,...mapCustomerSheet(s,file.name)})).filter(s=>s.records.length);

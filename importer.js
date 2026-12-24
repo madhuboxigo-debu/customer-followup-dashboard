@@ -86,10 +86,11 @@
    const tagCategories=tagText.split(',').map(categoryValue).filter(Boolean);
    const inferred=tagCategories.find(x=>x!=='Active')||tagCategories[0]||'';
    const resolved=category||sheetCategory||inferred;
-   const provided=Object.keys(map).filter(k=>map[k]>=0&&!['category','invoiceStatus','followups'].includes(k));
+   const hasValue=k=>map[k]>=0&&r[map[k]]!==undefined&&r[map[k]]!==null&&String(r[map[k]]).trim()!=='';
+   const provided=Object.keys(map).filter(k=>hasValue(k)&&!['category','invoiceStatus','followups'].includes(k));
    if(resolved)provided.push('category');
-   if(invoiceStatus)provided.push('invoiceStatus');
-   if(map.followups>=0)provided.push('followups');
+   if(invoiceStatus&&hasValue('invoiceStatus'))provided.push('invoiceStatus');
+   if(hasValue('followups'))provided.push('followups');
    return {name:get('name'),number:get('number')||get('contactId'),contactId:get('contactId'),balance:amount('balance'),receivables:amount('receivables'),unusedCredits:amount('unusedCredits'),category:resolved||'Active',invoiceStatus,tags:tagText,email:get('email'),phone:get('phone'),collectionExecutive:get('collectionExecutive'),moveIn:dateValue(get('moveIn')),lastInvoice:dateValue(get('lastInvoice')),remarks:get('remarks'),followups:JSON.stringify(followups),nextFollowUp:dateValue(get('nextFollowUp')),_provided:provided};
   });
   return {records};
