@@ -2,19 +2,20 @@
  let dbPromise;
  function db(){
   if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
-   const request=indexedDB.open('CustomerFollowupDashboard',2);
+   const request=indexedDB.open('CustomerFollowupDashboard',3);
    request.onupgradeneeded=e=>{
     if(e.oldVersion===0){request.result.createObjectStore('customers',{keyPath:'id',autoIncrement:true});return;}
     const store=request.transaction.objectStore('customers'),cursor=store.openCursor();
     cursor.onsuccess=()=>{
      const row=cursor.result;if(!row)return;const c=row.value;
      const tags=String(c.tags||'').split(',').map(t=>t.trim()).filter(Boolean),legacy=String(c.status||'').trim();
-     let normalized=legacy.replace(/^In Active\s+/i,'').replace(/^Active\s+/i,'');
-     if(['Active','AOD','SOD','LOD'].includes(normalized))c.category=normalized;
-     if(['Paid','Sent','Overdue','Void'].some(x=>x.toLowerCase()===legacy.toLowerCase()))c.invoiceStatus=legacy;
-     const oldTag=tags.find(t=>['Active','AOD','SOD','LOD','Active AOD','In Active SOD','In Active LOD'].some(x=>x.toLowerCase()===t.toLowerCase()));
-     if(oldTag)c.category=oldTag==='Active AOD'?'AOD':oldTag==='In Active SOD'?'SOD':oldTag==='In Active LOD'?'LOD':oldTag;
-     c.tags=tags.filter(t=>t!==oldTag&&t!==legacy).join(', ');delete c.status;row.update(c);row.continue();
+     const categoryOf=v=>{const m=String(v||'').trim().match(/^(?:(?:in )?active )?(aod|sod|lod)$/i);return m?m[1].toUpperCase():'';};
+     if(e.oldVersion<2){
+      if(categoryOf(legacy))c.category=categoryOf(legacy);
+      const status=['Paid','Sent','Overdue','Void'].find(x=>x.toLowerCase()===legacy.toLowerCase());if(status)c.invoiceStatus=status;
+     }
+     if(!c.category||c.category==='Active'){const inferred=tags.map(categoryOf).find(Boolean);if(inferred)c.category=inferred;}
+     row.update(c);row.continue();
     };
    };
    request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(Error('Browser database could not be opened.'));
@@ -44,7 +45,43 @@
   if(url==='/api/preferences'&&method==='PUT'){localStorage.setItem('CustomerDeskColumns',JSON.stringify(data.columns));return {columns:data.columns};}
   if(url==='/api/customers'&&method==='GET')return transaction('readonly',(s,set)=>{const r=s.getAll();r.onsuccess=()=>set(r.result.reverse());});
   if(url==='/api/customers'&&method==='POST'){const c=clean(data);return transaction('readwrite',(s,set)=>{const r=s.add(c);r.onsuccess=()=>set({...c,id:r.result});});}
-  if(url==='/api/import'&&method==='POST'){if(!Array.isArray(data)||data.length>10000)throw Error('Invalid import');const rows=data.map(clean);return transaction('readwrite',(s,set)=>{for(const c of rows)s.add(c);set({count:rows.length});});}
+  if(url==='/api/import'&&method==='POST'){
+   if(!Array.isArray(data)||data.length>10000)throw Error('Invalid import');
+   const rows=data.map(r=>({...r,validated:clean(r)}));
+   return transaction('readwrite',(s,set)=>{
+    const request=s.getAll();request.onsuccess=()=>{
+     const indexes=Object.fromEntries(['contactId','number','email','name'].map(k=>[k,new Map()]));
+     const norm=v=>String(v||'').trim().toLowerCase();
+     const index=c=>{for(const k of Object.keys(indexes)){const v=norm(c[k]);if(!v)continue;const entries=indexes[k].get(v)||new Map();entries.set(c.id,c);indexes[k].set(v,entries);}};
+     const unindex=c=>{for(const k of Object.keys(indexes)){const v=norm(c[k]);if(v)indexes[k].get(v)?.delete(c.id);}};
+     request.result.forEach(index);let added=0,updated=0,skipped=0,i=0;
+     function next(){
+      if(i===rows.length){set({count:added+updated,added,updated,skipped});return;}
+      const row=rows[i++],incoming=row.validated;let matches=[],ambiguous=false;
+      for(const k of ['contactId','number','email','name']){
+       const candidates=indexes[k].get(norm(incoming[k]));if(!candidates?.size)continue;
+       if(candidates.size!==1){if(k==='contactId'||k==='number'){matches=[...candidates.values()];break;}ambiguous=true;break;}
+       const candidate=candidates.values().next().value;
+       if((k==='email'||k==='name')&&['contactId','number'].some(id=>norm(incoming[id])&&norm(candidate[id])&&norm(incoming[id])!==norm(candidate[id])))continue;
+       matches=[candidate];break;
+      }
+      if(ambiguous){skipped++;next();return;}
+      if(matches.length){
+       const fields=Array.isArray(row._provided)?row._provided:Object.keys(incoming);
+       const changes=Object.fromEntries(fields.filter(k=>Object.hasOwn(incoming,k)).map(k=>[k,incoming[k]]));
+       let j=0;function saveMatch(){
+        if(j===matches.length){updated++;next();return;}
+        const match=matches[j++],merged={...match,...changes,id:match.id},put=s.put(merged);
+        put.onsuccess=()=>{unindex(match);index(merged);saveMatch();};
+       }saveMatch();
+      }else{
+       const add=s.add(incoming);add.onsuccess=()=>{index({...incoming,id:add.result});added++;next();};
+      }
+     }
+     next();
+    };
+   });
+  }
   const m=url.match(/^\/api\/customers\/(\d+)$/);
   if(m&&method==='PUT'){const c={...clean(data),id:Number(m[1])};return transaction('readwrite',(s,set)=>{s.put(c);set(c);});}
   if(m&&method==='DELETE')return transaction('readwrite',(s,set)=>{s.delete(Number(m[1]));set({ok:true});});
