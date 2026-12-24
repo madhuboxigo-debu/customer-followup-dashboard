@@ -1,0 +1,194 @@
+const customerCategories=['Active','AOD','SOD','LOD'];
+const invoiceStatuses=['','Paid','Sent','Overdue','Void'];
+const palette=['#6552e4','#20ad90','#e99a32','#d65897','#488bc9','#8e67cb'];
+const fieldOrder=['name','number','contactId','balance','receivables','unusedCredits','category','invoiceStatus','email','phone','collectionExecutive','tags','moveIn','lastInvoice','nextFollowUp','remarks','followup'];
+const fieldLabels={name:'Customer name',number:'Customer no.',contactId:'Contact ID',balance:'Balance',receivables:'Receivables',unusedCredits:'Unused credits',category:'Category',invoiceStatus:'Invoice status',email:'Email',phone:'Phone',collectionExecutive:'Collection executive',tags:'Customer tags',moveIn:'Move in',lastInvoice:'Last invoice',nextFollowUp:'Next follow-up',remarks:'Remarks',followup:'Follow-up history',actions:'Actions'};
+const apiKeys=fieldOrder.filter(k=>k!=='followup');
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>new Intl.NumberFormat(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
+let customers=[],view='Overview',editing=null,following=null,importSheets=[],timer,pendingWrites=0,visibleColumns=fieldOrder.filter(k=>k!=='followup'),detailFilter=null;
+const writeQueues=new Map();
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';clearTimeout(timer);timer=setTimeout(()=>$('toast').style.display='none',3000);}
+async function api(url,method='GET',data){
+ if(window.localCustomerApi)return window.localCustomerApi(url,method,data);
+ const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});
+ const result=await r.json();if(!r.ok)throw Error(result.error||'Database request failed');return result;
+}
+function csvParse(s){
+ const rows=[];let row=[],field='',quoted=false;
+ for(let i=0;i<s.length;i++){const ch=s[i];if(ch==='"'){if(quoted&&s[i+1]==='"'){field+='"';i++;}else quoted=!quoted;}else if(ch===','&&!quoted){row.push(field);field='';}else if((ch==='\n'||ch==='\r')&&!quoted){if(ch==='\r'&&s[i+1]==='\n')i++;row.push(field);if(row.some(Boolean))rows.push(row);row=[];field='';}else field+=ch;}
+ row.push(field);if(row.some(Boolean))rows.push(row);return rows;
+}
+function historyOf(c){try{const a=typeof c.followups==='string'?JSON.parse(c.followups||'[]'):(c.followups||[]);return Array.isArray(a)?a:[];}catch{return [];}}
+function iso(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+function tagNames(c){const seen=new Set();return String(c.tags||'').split(',').map(t=>t.trim()).filter(t=>{const k=t.toLowerCase();if(!k||seen.has(k))return false;seen.add(k);return true;});}
+function invoiceState(c){return invoiceStatuses.includes(c.invoiceStatus)?c.invoiceStatus:'';}
+function rowCategory(c){return customerCategories.includes(c.category)?c.category:'Active';}
+function filterMatch(c){
+ if(customerCategories.includes(view)&&rowCategory(c)!==view)return false;
+ if(detailFilter?.key==='invoiceStatus'&&c.invoiceStatus!==detailFilter.value)return false;
+ if(detailFilter?.key==='executive'&&c.collectionExecutive!==detailFilter.value)return false;
+ if(detailFilter?.key==='tag'&&!tagNames(c).some(t=>t.toLowerCase()===detailFilter.value.toLowerCase()))return false;
+ if(detailFilter?.key==='balance'&&!(Number(c.balance)>0))return false;
+ if(detailFilter?.key==='unusedCredits'&&!(Number(c.unusedCredits)>0))return false;
+ if(detailFilter?.key==='all')return true;
+ if(detailFilter?.key==='categoryOther'&&customerCategories.includes(c.category))return false;
+ if(detailFilter?.key==='moveIns'&&!String(c.moveIn||'').startsWith(String(new Date().getFullYear())))return false;
+ return true;
+}
+async function reload(){if(pendingWrites)return;customers=await api('/api/customers');$('error').hidden=true;render(!!document.activeElement?.matches('[data-cell]'));}
+function render(skipRows=false){
+ const tags=new Map(),executives=new Map();
+ for(const c of customers){
+  for(const t of tagNames(c)){const key=t.toLowerCase(),it=tags.get(key)||{name:t,count:0,balance:0};it.count++;it.balance+=Number(c.balance)||0;tags.set(key,it);}
+  if(c.collectionExecutive){const e=executives.get(c.collectionExecutive)||{name:c.collectionExecutive,count:0,balance:0};e.count++;e.balance+=Number(c.balance)||0;executives.set(c.collectionExecutive,e);}
+ }
+ const base=customers.filter(filterMatch),overview=view==='Overview';
+ $('directory').hidden=overview;
+ const title=overview?'Overview':view==='Invoice status'?detailFilter?.value||view:view==='Collection executive'?detailFilter?.value||view:view==='Customer tag'?detailFilter?.value||view:view;
+ $('crumb').textContent=title;$('title').textContent=overview?'Customer overview':title;
+ $('subtitle').textContent=overview?'An at-a-glance summary of all '+customers.length+' customer records. Click a card or chart segment to open matching details.':'Customer records and contact details.';
+ $('gridTitle').textContent=overview?'Customer directory':title+' details';
+ $('nav').innerHTML=['Overview','All customers',...customerCategories].map((s,i)=>'<button data-view="'+esc(s)+'" class="'+(view===s?'active':'')+'"><span>'+['▦','▤','●','◈','◷','◇'][i]+' &nbsp; '+esc(s)+'</span>'+(i>=2?'<small>'+customers.filter(c=>rowCategory(c)===s).length+'</small>':'')+'</button>').join('');
+ const year=String(new Date().getFullYear());
+ const totalReceivables=customers.reduce((n,c)=>n+(Number(c.receivables)||0),0);
+ const totalCredits=customers.reduce((n,c)=>n+(Number(c.unusedCredits)||0),0);
+ const dueCount=customers.filter(c=>c.invoiceStatus==='Overdue').length;
+ const moved=customers.filter(c=>String(c.moveIn||'').startsWith(year)).length;
+ $('metrics').innerHTML=[
+  ['Total customers',customers.length,'Click to open full contact list','♙','all'],
+  ['Total receivables',money(totalReceivables),'From imported workbook','₹','balance'],
+  ['Unused credits',money(totalCredits),'Available customer credits','+','credits'],
+  ['Move-ins',moved,year+' · click for details','↗','moveIns']
+ ].map(([l,v,n,i,drill])=>'<button class="stat" '+(drill==='credits'?'data-drill-key="unusedCredits" data-drill-value="positive"':'data-drill-key="'+drill+'"')+'><span class="statlabel">'+l+'<span class="symbol">'+i+'</span></span><b>'+v+'</b><small>'+n+'</small></button>').join('');
+ const untagged=customers.filter(c=>!tagNames(c).length).length;
+ $('tagTabs').innerHTML=['All customers',...customerCategories].map(s=>'<button data-view="'+esc(s)+'" class="'+((view===s||(view==='Overview'&&s==='All customers'))?'active':'')+'">'+esc(s)+' · '+(s==='All customers'?customers.length:customers.filter(c=>rowCategory(c)===s).length)+'</button>').join('');
+ $('filterNotice').innerHTML=detailFilter?'Showing '+esc(detailFilter.label)+' <button id="clearDetailFilter">Clear dashboard filter</button>':'';
+ $('filterNotice').hidden=!detailFilter;
+ if(!skipRows)renderRows();
+ if(overview)drawDashboard([...tags.values()], [...executives.values()],dueCount);
+}
+function drawDashboard(tags,executives,dueCount){
+ const counts=customerCategories.map(s=>customers.filter(c=>rowCategory(c)===s).length);let end=0;
+ const stops=counts.map((n,i)=>{const a=end;end+=customers.length?n/customers.length*100:0;return palette[i]+' '+a+'% '+end+'%';});
+ $('donutArea').innerHTML='<div class="donut" style="background:'+(customers.length?'conic-gradient('+stops.join(',')+')':'#e7e9f5')+'"><div class="donutcenter"><b>'+customers.length+'</b><small>Customers</small></div></div><div class="legend">'+customerCategories.map((s,i)=>'<button class="legendrow" data-view="'+s+'"><span class="dot" style="background:'+palette[i]+'"></span>'+s+'<b>'+counts[i]+'</b></button>').join('')+'</div>';
+ $('aging').innerHTML='<div class="agebars">'+invoiceStatuses.slice(1).map((s,i)=>{const n=customers.filter(c=>c.invoiceStatus===s).length,colors=['#20ad90','#488bc9','#d65863','#8c91b4'];return '<button class="agebar" data-drill-key="invoiceStatus" data-drill-value="'+s+'"><span>'+s+'</span><div class="track"><div class="fill" style="width:'+(customers.length?n/customers.length*100:0)+'%;background:'+colors[i]+'"></div></div><b>'+n+'</b></button>';}).join('')+'</div>';
+ const groupMap=(list,key)=>list.map(x=>'<button class="executiveRow" data-drill-key="'+key+'" data-drill-value="'+esc(x.name)+'"><span>'+esc(x.name)+'</span><span>'+x.count+' customers</span><b>'+money(x.balance)+'</b></button>').join('');
+ $('tagChart').innerHTML=tags.length?groupMap(tags.sort((a,b)=>b.count-a.count).slice(0,8),'tags'):'<div class="chartempty">Customer tags appear here after import.</div>';
+ $('tagChart').querySelectorAll('[data-drill-key="tags"]').forEach(el=>{el.dataset.drillKey='tag';el.dataset.drillValue=el.dataset.drillValue||el.querySelector('span')?.textContent||'';});
+ if(executives.length)$('tagChart').innerHTML+='<div class="executiveHead">By collection executive</div>'+groupMap(executives.sort((a,b)=>b.count-a.count).slice(0,5),'executive');
+}
+function renderRows(){
+ const q=$('search').value.trim().toLowerCase();
+ const list=customers.filter(c=>filterMatch(c)&&[c.name,c.number,c.contactId,c.email,c.phone,c.tags,c.remarks,c.collectionExecutive,c.invoiceStatus].join(' ').toLowerCase().includes(q));
+ if($('sort').value==='name')list.sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+ if($('sort').value==='balance')list.sort((a,b)=>(Number(b.balance)||0)-(Number(a.balance)||0));
+ const columns=visibleColumns.filter(k=>fieldOrder.includes(k));
+ const th=columns.map(k=>'<th data-column="'+k+'">'+fieldLabels[k]+'</th>').join('');
+ $('thead').innerHTML='<tr>'+th+'<th>Actions</th></tr>';
+ const textCell=(c,k)=>'<td data-column="'+k+'" contenteditable="true" data-cell="'+k+'" data-id="'+c.id+'">'+esc(k==='balance'||k==='receivables'||k==='unusedCredits'?money(c[k]):c[k])+'</td>';
+ const editCell=(c,k,values)=>'<td data-column="'+k+'"><select class="gridselect" data-select="'+k+'" data-id="'+c.id+'">'+values.map(v=>'<option value="'+esc(v)+'" '+(v===(c[k]||'')?'selected':'')+'>'+esc(v||'Select status')+'</option>').join('')+'</select></td>';
+ $('rows').innerHTML=list.map(c=>'<tr>'+columns.map(k=>{
+  if(k==='category')return editCell(c,k,customerCategories);
+  if(k==='invoiceStatus')return editCell(c,k,invoiceStatuses);
+  if(k==='followup')return '<td data-column="'+k+'">'+historyOf(c).length+'</td>';
+  if(k==='balance'||k==='receivables'||k==='unusedCredits')return '<td data-column="'+k+'" contenteditable="true" data-cell="'+k+'" data-id="'+c.id+'">'+money(c[k])+'</td>';
+  return textCell(c,k);
+ }).join('')+'<td data-column="actions"><button class="cellbtn" data-edit="'+c.id+'">Edit</button><button class="cellbtn" data-follow="'+c.id+'">Follow up</button><button class="cellbtn del" data-delete="'+c.id+'">Delete</button></td></tr>').join('');
+ $('empty').hidden=!!list.length;$('empty').querySelector('b').textContent=customers.length?'No matching customers':'Your customer database is empty';
+ $('empty').querySelector('p').textContent=customers.length?'Change your search or dashboard filter.':'Import your Excel or CSV file to populate this dashboard.';
+ $('count').textContent='Showing '+list.length+' of '+customers.length+' customers';
+}
+
+function openCustomer(id=null){
+ editing=id;const c=customers.find(x=>x.id===id);$('customerForm').reset();
+ $('customerTitle').textContent=c?'Edit customer':'Add customer';
+ $('customerForm').elements.category.value=customerCategories.includes(view)?view:'Active';
+ $('customerForm').elements.invoiceStatus.value='';
+ if(c)for(const el of $('customerForm').elements)if(el.name&&c[el.name]!=null)el.value=c[el.name];
+ $('customerDialog').showModal();
+}
+$('customerForm').elements.category.innerHTML=customerCategories.map(s=>'<option>'+s+'</option>').join('');
+$('customerForm').elements.invoiceStatus.innerHTML=invoiceStatuses.map(s=>'<option>'+s+'</option>').join('');
+
+$('add').onclick=()=>openCustomer();
+$('customerForm').onsubmit=async e=>{
+ e.preventDefault();const data=Object.fromEntries(new FormData(e.target)),old=customers.find(c=>c.id===editing);for(const k of ['balance','receivables','unusedCredits'])data[k]=Number(data[k])||0;
+ try{await api('/api/customers'+(editing?'/'+editing:''),editing?'PUT':'POST',{...old,...data});$('customerDialog').close();await reload();toast('Customer saved');}catch(err){toast(err.message);}
+};
+function openFollow(id){
+ const c=customers.find(x=>x.id===id);if(!c)return;following=id;
+ $('followName').textContent=c.name;$('contactDate').value=iso(new Date());$('followRemarks').value='';$('nextDate').value=c.nextFollowUp||'';
+ const log=historyOf(c).slice().reverse();
+ $('history').innerHTML='<h3>Contact history</h3>'+(log.length?log.map(x=>'<div class="historyitem"><b>'+esc(x.date)+'</b><p>'+esc(x.remarks)+'</p></div>').join(''):'<p>No follow-ups recorded yet.</p>');
+ $('followDialog').showModal();
+}
+$('followForm').onsubmit=async e=>{
+ e.preventDefault();const c=customers.find(x=>x.id===following);if(!c)return;
+ const remarks=$('followRemarks').value.trim();if(!remarks)return;
+ try{await api('/api/customers/'+c.id,'PUT',{...c,nextFollowUp:$('nextDate').value,followups:JSON.stringify([...historyOf(c),{date:$('contactDate').value,remarks}])});$('followDialog').close();await reload();toast('Follow-up saved');}catch(err){toast(err.message);}
+};
+function openImport(){importSheets=[];$('file').value='';$('sheetChoices').innerHTML='';$('preview').textContent='';$('confirmImport').disabled=true;$('importDialog').showModal();}
+$('import').onclick=$('sideImport').onclick=$('emptyImport').onclick=openImport;
+function selectedRows(){return importSheets.flatMap((s,i)=>document.querySelector('[data-sheet="'+i+'"]')?.checked?s.records:[]);}
+function preview(){const n=selectedRows().length;$('preview').textContent=n+' records selected. Import adds new rows.';$('confirmImport').disabled=!n||n>10000;}
+$('file').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;importSheets=[];$('sheetChoices').innerHTML='';$('confirmImport').disabled=true;$('preview').textContent='Reading file…';
+ try{const sheets=await readCustomerFile(file);importSheets=sheets.map(s=>({name:s.name,...mapCustomerSheet(s)})).filter(s=>s.records.length);
+ if(!importSheets.length)throw Error('No customer rows found. Include a Customer Name column.');
+ $('sheetChoices').innerHTML='<h3>Sheets to import</h3>'+importSheets.map((s,i)=>'<label class="sheetchoice"><input type="checkbox" data-sheet="'+i+'" checked>'+esc(s.name)+' <b>'+s.records.length+' rows</b></label>').join('');
+ $('sheetChoices').onchange=preview;preview();}catch(err){$('preview').textContent=err.message;}
+};
+$('importForm').onsubmit=async e=>{e.preventDefault();const rows=selectedRows();if(!rows.length)return;$('confirmImport').disabled=true;try{await api('/api/import','POST',rows);$('importDialog').close();view='Overview';await reload();toast(rows.length+' customers imported');}catch(err){$('preview').textContent=err.message;$('confirmImport').disabled=false;}};
+function exportCsv(){
+ const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const csv=[ [...fieldOrder.map(k=>fieldLabels[k]),'Follow-up log'],...customers.map(c=>[...fieldOrder.map(k=>k==='followup'?historyOf(c).length:k==='balance'||k==='receivables'||k==='unusedCredits'?c[k]:c[k]),JSON.stringify(historyOf(c))])].map(r=>r.map(quote).join(',')).join('\r\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='category-customers.csv';a.click();URL.revokeObjectURL(a.href);
+}
+$('export').onclick=$('sideExport').onclick=exportCsv;
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.close){$(d.close).close();return;}
+ if(b.id==='columns'){openColumns();return;}
+ if(b.id==='resetColumns'){visibleColumns=fieldOrder.filter(k=>k!=='followup');saveColumns();return;}
+ if(b.id==='clearDetailFilter'){detailFilter=null;render();return;}
+ if(d.view){view=d.view;detailFilter=null;$('search').value='';render();return;}
+ if(d.drillKey!==undefined){const label=d.drillKey==='invoiceStatus'?'Invoice status '+d.drillValue:d.drillKey==='executive'?'Collection executive '+d.drillValue:d.drillKey==='tag'?'Customer tag '+d.drillValue:d.drillKey==='moveIns'?'Move-ins this year':d.drillKey==='unusedCredits'?'Customers with unused credits':d.drillKey==='balance'?'Customers with receivables':'All customers';detailFilter={key:d.drillKey,value:d.drillValue||'',label};view='All customers';render();return;}
+ if(d.edit){openCustomer(Number(d.edit));return;}
+ if(d.follow){openFollow(Number(d.follow));return;}
+ if(d.delete&&confirm('Delete this customer and their follow-up history?')){try{await api('/api/customers/'+d.delete,'DELETE');await reload();toast('Customer deleted');}catch(err){toast(err.message);}}
+});
+$('search').oninput=renderRows;$('sort').onchange=renderRows;
+function showError(err){$('error').hidden=false;$('error').textContent='Database unavailable. '+err.message;$('dbStatus').textContent='● Disconnected';}
+function openColumns(){const options=fieldOrder.filter(k=>k!=='followup');$('columnOptions').innerHTML=options.map(k=>'<label><input type="checkbox" name="column" value="'+k+'" '+(visibleColumns.includes(k)?'checked':'')+'>'+esc(fieldLabels[k])+'</label>').join('');$('columnsDialog').showModal();}
+async function saveColumns(){const selected=[...$('columnOptions').querySelectorAll('input:checked')].map(el=>el.value);if(selected.length<3){toast('Choose at least three columns');return;}try{const result=await api('/api/preferences','PUT',{columns:selected});visibleColumns=result.columns;$('columnsDialog').close();renderRows();toast('Visible columns saved');}catch(err){toast(err.message);}}
+$('columnsForm').onsubmit=e=>{e.preventDefault();saveColumns();};
+async function start(){try{const pref=await api('/api/preferences');if(Array.isArray(pref.columns)&&pref.columns.length>=3)visibleColumns=pref.columns.filter(k=>fieldOrder.includes(k));await reload();$('dbLabel').textContent=window.localCustomerApi?'Browser database':'SQLite database';$('dbStatus').textContent='● Database connected';}catch(err){showError(err);}}
+window.addEventListener('customerchange',()=>reload().catch(showError));
+if(!window.localCustomerApi&&location.protocol!=='file:'){const events=new EventSource('/api/events');events.onmessage=()=>reload().catch(showError);}
+start();
+
+function saveField(id,key,value){
+ const c=customers.find(x=>x.id===id);if(!c)return;
+ value=String(value).trim();
+ if(['balance','receivables','unusedCredits'].includes(key)){value=value.replace(/[^\d.-]/g,'');if(!Number.isFinite(Number(value))){toast('Enter a valid amount');renderRows();return;}value=Number(value);}
+ if(key==='name'&&!value){toast('Customer name is required');renderRows();return;}
+ if(String(c[key]??'')===String(value))return;
+ const refreshFilter=key==='tags'||key==='category'||key==='invoiceStatus';
+ c[key]=value;const snapshot={...c};pendingWrites++;render(true);
+ const prior=writeQueues.get(id)||Promise.resolve();
+ const task=prior.catch(()=>{}).then(()=>api('/api/customers/'+id,'PUT',snapshot));
+ writeQueues.set(id,task);
+ task.then(()=>{toast('Changes saved');if(refreshFilter)renderRows();})
+ .catch(err=>{toast('Save failed: '+err.message);})
+ .finally(async()=>{pendingWrites--;if(writeQueues.get(id)===task)writeQueues.delete(id);if(!pendingWrites)try{await reload();}catch(err){showError(err);}});
+}
+$('rows').addEventListener('focusout',e=>{
+ const el=e.target;if(el.dataset.cell)saveField(Number(el.dataset.id),el.dataset.cell,el.textContent);
+});
+ $('rows').addEventListener('change',e=>{
+ const el=e.target;if(el.dataset.select)saveField(Number(el.dataset.id),el.dataset.select,el.value);
+ });
+
+$('rows').addEventListener('keydown',e=>{if(e.target.dataset.cell&&e.key==='Enter'){e.preventDefault();e.target.blur();}});
