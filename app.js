@@ -131,16 +131,20 @@ $('followForm').onsubmit=async e=>{
 };
 function openImport(){importSheets=[];$('file').value='';$('sheetChoices').innerHTML='';$('preview').textContent='';$('confirmImport').disabled=true;$('importDialog').showModal();}
 $('import').onclick=$('sideImport').onclick=$('emptyImport').onclick=openImport;
-function selectedRows(){return importSheets.flatMap((s,i)=>document.querySelector('[data-sheet="'+i+'"]')?.checked?s.records:[]);}
-function preview(){const n=selectedRows().length;$('preview').textContent=n+' records selected. Import adds new rows.';$('confirmImport').disabled=!n||n>10000;}
+function selectedRows(){return importSheets.flatMap((s,i)=>{
+ if(!document.querySelector('[data-sheet="'+i+'"]')?.checked)return [];
+ const category=document.querySelector('[data-sheet-category="'+i+'"]')?.value;
+ return category?s.records.map(r=>({...r,category,_provided:[...new Set([...(r._provided||[]),'category'])]})):s.records;
+});}
+function preview(){const n=selectedRows().length;$('preview').textContent=n+' records selected. Matching customers will be updated and new customers added.';$('confirmImport').disabled=!n||n>10000;}
 $('file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;importSheets=[];$('sheetChoices').innerHTML='';$('confirmImport').disabled=true;$('preview').textContent='Reading file…';
- try{const sheets=await readCustomerFile(file);importSheets=sheets.map(s=>({name:s.name,...mapCustomerSheet(s)})).filter(s=>s.records.length);
+ try{const sheets=await readCustomerFile(file);importSheets=sheets.map(s=>({name:s.name,...mapCustomerSheet(s,file.name)})).filter(s=>s.records.length);
  if(!importSheets.length)throw Error('No customer rows found. Include a Customer Name column.');
- $('sheetChoices').innerHTML='<h3>Sheets to import</h3>'+importSheets.map((s,i)=>'<label class="sheetchoice"><input type="checkbox" data-sheet="'+i+'" checked>'+esc(s.name)+' <b>'+s.records.length+' rows</b></label>').join('');
+ $('sheetChoices').innerHTML='<h3>Sheets to import</h3>'+importSheets.map((s,i)=>'<div class="importSheet"><label class="sheetchoice"><input type="checkbox" data-sheet="'+i+'" checked>'+esc(s.name)+' <b>'+s.records.length+' rows</b></label><label>Customer category<select data-sheet-category="'+i+'"><option value="">Use file category</option>'+customerCategories.map(c=>'<option value="'+c+'">'+c+'</option>').join('')+'</select></label></div>').join('');
  $('sheetChoices').onchange=preview;preview();}catch(err){$('preview').textContent=err.message;}
 };
-$('importForm').onsubmit=async e=>{e.preventDefault();const rows=selectedRows();if(!rows.length)return;$('confirmImport').disabled=true;try{await api('/api/import','POST',rows);$('importDialog').close();view='Overview';await reload();toast(rows.length+' customers imported');}catch(err){$('preview').textContent=err.message;$('confirmImport').disabled=false;}};
+$('importForm').onsubmit=async e=>{e.preventDefault();const rows=selectedRows();if(!rows.length)return;$('confirmImport').disabled=true;try{const result=await api('/api/import','POST',rows);$('importDialog').close();view='Overview';await reload();toast(result.added+' added, '+result.updated+' updated'+(result.skipped?', '+result.skipped+' skipped':''));}catch(err){$('preview').textContent=err.message;$('confirmImport').disabled=false;}};
 function exportCsv(){
  const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
  const csv=[ [...fieldOrder.map(k=>fieldLabels[k]),'Follow-up log'],...customers.map(c=>[...fieldOrder.map(k=>k==='followup'?historyOf(c).length:k==='balance'||k==='receivables'||k==='unusedCredits'?c[k]:c[k]),JSON.stringify(historyOf(c))])].map(r=>r.map(quote).join(',')).join('\r\n');
