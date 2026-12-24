@@ -42,7 +42,7 @@
   });
  }
  window.localCustomerApi=async(url,method='GET',data)=>{
-  if(url==='/api/preferences'&&method==='GET')return {columns:JSON.parse(localStorage.getItem('CustomerDeskColumns')||'[]')};
+  if(url==='/api/preferences'&&method==='GET'){const stored=localStorage.getItem('CustomerDeskColumns');return {columns:stored===null?null:JSON.parse(stored)};}
   if(url==='/api/preferences'&&method==='PUT'){localStorage.setItem('CustomerDeskColumns',JSON.stringify(data.columns));return {columns:data.columns};}
   if(url==='/api/customers'&&method==='GET')return transaction('readonly',(s,set)=>{const r=s.getAll();r.onsuccess=()=>set(r.result.reverse());});
   if(url==='/api/clear'&&method==='POST')return transaction('readwrite',(s,set)=>{const r=s.count();r.onsuccess=()=>{s.clear();set({count:r.result});};});
