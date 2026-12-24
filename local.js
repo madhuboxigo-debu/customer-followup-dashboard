@@ -45,6 +45,7 @@
   if(url==='/api/preferences'&&method==='GET')return {columns:JSON.parse(localStorage.getItem('CustomerDeskColumns')||'[]')};
   if(url==='/api/preferences'&&method==='PUT'){localStorage.setItem('CustomerDeskColumns',JSON.stringify(data.columns));return {columns:data.columns};}
   if(url==='/api/customers'&&method==='GET')return transaction('readonly',(s,set)=>{const r=s.getAll();r.onsuccess=()=>set(r.result.reverse());});
+  if(url==='/api/clear'&&method==='POST')return transaction('readwrite',(s,set)=>{const r=s.count();r.onsuccess=()=>{s.clear();set({count:r.result});};});
   if(url==='/api/customers'&&method==='POST'){const c=clean(data);return transaction('readwrite',(s,set)=>{const r=s.add(c);r.onsuccess=()=>set({...c,id:r.result});});}
   if(url==='/api/import'&&method==='POST'){
    if(!Array.isArray(data)||data.length>10000)throw Error('Invalid import');
