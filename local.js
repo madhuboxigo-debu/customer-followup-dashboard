@@ -18,7 +18,8 @@
      row.update(c);row.continue();
     };
    };
-   request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(Error('Browser database could not be opened.'));
+   request.onblocked=()=>reject(Error('Close other dashboard tabs, then refresh this page to update the database.'));
+   request.onsuccess=()=>{const database=request.result;database.onversionchange=()=>database.close();resolve(database);};request.onerror=()=>reject(Error('Browser database could not be opened.'));
   });
   return dbPromise;
  }
