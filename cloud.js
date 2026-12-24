@@ -5,6 +5,7 @@
   const localApi = window.localCustomerApi;
   const sessionKey = 'tagdesk.supabase.session.v1';
   let session = null;
+  let refreshPromise = null;
   try { session = JSON.parse(localStorage.getItem(sessionKey) || 'null'); } catch {}
   window.cloudCustomerApi = true;
 
@@ -18,11 +19,39 @@
   const fromDb = row => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'owner_id' && k !== 'created_at' && k !== 'updated_at').map(([k,v]) => [Object.keys(fields).find(x => fields[x] === k) || k, v]));
   const toDb = row => Object.fromEntries(Object.entries(row || {}).filter(([k]) => fields[k] || k === 'id').map(([k,v]) => [fields[k] || k, k === 'followups' && typeof v === 'string' ? JSON.parse(v || '[]') : v]));
   const authHeaders = () => ({ apikey: KEY, Authorization: `Bearer ${session?.access_token || KEY}`, 'Content-Type': 'application/json' });
+  async function refreshSession() {
+    if (!refreshPromise) {
+      const refreshToken = session?.refresh_token;
+      refreshPromise = (async () => {
+        const refreshed = await fetch(`${BASE}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) });
+        if (!refreshed.ok) throw new Error('Your shared database session expired. Sign in again to reconnect.');
+        session = await refreshed.json();
+        localStorage.setItem(sessionKey, JSON.stringify(session));
+      })().finally(() => { refreshPromise = null; });
+    }
+    return refreshPromise;
+  }
   async function request(path, options = {}) {
     let response = await fetch(BASE + path, { ...options, headers: { ...authHeaders(), ...(options.headers || {}) } });
+    if (response.status === 401 && !session?.refresh_token) {
+      session = null;
+      localStorage.removeItem(sessionKey);
+      const message = 'Your shared database session expired. Sign in again to reconnect.';
+      authScreen(message);
+      throw new Error(message);
+    }
     if (response.status === 401 && session?.refresh_token) {
-      const refreshed = await fetch(`${BASE}/auth/v1/token?grant_type=refresh_token`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: session.refresh_token }) });
-      if (refreshed.ok) { session = await refreshed.json(); localStorage.setItem(sessionKey, JSON.stringify(session)); response = await fetch(BASE + path, { ...options, headers: { ...authHeaders(), ...(options.headers || {}) } }); }
+      try {
+        await refreshSession();
+        response = await fetch(BASE + path, { ...options, headers: { ...authHeaders(), ...(options.headers || {}) } });
+      } catch (err) {
+        if (/session expired/i.test(err.message)) {
+          session = null;
+          localStorage.removeItem(sessionKey);
+          authScreen(err.message);
+        }
+        throw err;
+      }
     }
     const body = await response.text(); let data;
     try { data = body ? JSON.parse(body) : null; } catch { data = body; }
@@ -38,11 +67,20 @@
     let dialog = document.getElementById('cloudAuth');
     if (!dialog) {
       dialog = document.createElement('dialog'); dialog.id = 'cloudAuth'; dialog.className = 'cloudAuth';
-      dialog.innerHTML = `<form id="cloudAuthForm"><div class="cloudAuthHead"><div><div class="eyebrow">PRIVATE SHARED DATABASE</div><h2>Sign in to Tag Desk</h2><p>Use the same account on each device to see the shared customer records.</p></div></div><div class="cloudAuthBody"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" minlength="8" required></label><div id="cloudAuthMessage" role="status"></div><div class="cloudAuthActions"><button type="button" id="cloudSignup">Create account</button><button class="mainbtn">Sign in</button></div><button type="button" id="cloudMigrate" class="cloudMigrate">Copy this browser’s existing records into the shared database</button></div></form>`;
+      dialog.innerHTML = `<form id="cloudAuthForm"><div class="cloudAuthHead"><div><div class="eyebrow">PRIVATE SHARED DATABASE</div><h2>Sign in to Tag Desk</h2><p>Use the same account on each device to see the shared customer records.</p></div></div><div class="cloudAuthBody"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" minlength="8" required></label><div id="cloudAuthMessage" role="status"></div><button type="button" id="cloudResend" class="cloudResend" hidden>Resend confirmation email</button><div class="cloudAuthActions"><button type="button" id="cloudSignup">Create account</button><button class="mainbtn">Sign in</button></div><button type="button" id="cloudMigrate" class="cloudMigrate">Copy this browser’s existing records into the shared database</button></div></form>`;
       document.body.append(dialog);
       const form = dialog.querySelector('form');
       form.onsubmit = async e => { e.preventDefault(); const values = Object.fromEntries(new FormData(form)); await authenticate('token?grant_type=password', values, false); };
       dialog.querySelector('#cloudSignup').onclick = async () => { const values = Object.fromEntries(new FormData(form)); await authenticate('signup', values, true); };
+      dialog.querySelector('#cloudResend').onclick = async () => {
+        const email = form.elements.email.value.trim(); if (!email) { authMessage('Enter the account email first.'); return; }
+        const button = dialog.querySelector('#cloudResend'); button.disabled = true;
+        try {
+          const response = await fetch(`${BASE}/auth/v1/resend`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'signup', email }) });
+          const data = await response.json(); if (!response.ok) throw new Error(data.msg || data.message || data.error_description || 'Could not resend the confirmation email.');
+          authMessage('Confirmation email sent. Open it and click Confirm your email, then sign in here.');
+        } catch (err) { authMessage(err.message); } finally { button.disabled = false; }
+      };
       dialog.querySelector('#cloudMigrate').onclick = async () => {
         try { requireSession(); const rows = await localApi('/api/customers'); if (!rows.length) { authMessage('No browser records were found to copy.'); return; } const result = await importRows(rows); authMessage(`Copied ${result.added} new records and updated ${result.updated}.`); window.dispatchEvent(new Event('cloudsignedin')); }
         catch (err) { authMessage(err.message); }
@@ -57,13 +95,17 @@
       session = null; localStorage.removeItem(sessionKey); window.location.reload();
     } else authScreen();
   });
-  function authMessage(message) { const target = document.getElementById('cloudAuthMessage'); if (target) target.textContent = message; }
+  function authMessage(message) {
+    const target = document.getElementById('cloudAuthMessage'); if (target) target.textContent = message;
+    const resend = document.getElementById('cloudResend');
+    if (resend && /email not confirmed|confirmation email|account created/i.test(message)) resend.hidden = false;
+  }
   async function authenticate(endpoint, values, signup) {
     try {
       const response = await fetch(`${BASE}/auth/v1/${endpoint}`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: values.email, password: values.password }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.msg || data.message || data.error_description || 'Authentication failed');
-      if (!data.access_token) { authMessage('Account created. Check your email for Supabase confirmation, then sign in.'); return; }
+      if (!data.access_token) { authMessage('Account created. Check your email for Supabase confirmation, then sign in.'); document.getElementById('cloudResend').hidden = false; return; }
       session = data; localStorage.setItem(sessionKey, JSON.stringify(session));
       document.getElementById('cloudAuth').close();
       const migrateKey = `${sessionKey}.migrated.${data.user?.id || values.email}`;
