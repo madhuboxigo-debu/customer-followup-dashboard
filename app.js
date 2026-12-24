@@ -174,10 +174,10 @@ document.addEventListener('click',async e=>{
 $('search').oninput=renderRows;$('sort').onchange=renderRows;
 function showError(err){$('error').hidden=false;$('error').textContent='Database unavailable. '+err.message;$('dbStatus').textContent='● Disconnected';}
 let availableChoice='',selectedChoice='',draggingColumn=null;
-function updateColumnCount(){const total=fieldOrder.length,selected=$('selectedColumns').querySelectorAll('[data-selected-column]').length;$('columnCount').textContent=selected+' of '+total+' Selected';$('columnsForm').querySelector('.mainbtn').disabled=false;$('addColumn').disabled=!availableChoice||visibleColumns.includes(availableChoice);$('removeColumn').disabled=!selectedChoice;$('clearColumns').disabled=selected<1;}
+function updateColumnCount(){const total=fieldOrder.length,selected=$('selectedColumns').querySelectorAll('[data-selected-column]').length;$('columnCount').textContent=selected+' of '+total+' Selected';$('columnsForm').querySelector('.mainbtn').disabled=selected<3;$('addColumn').disabled=!availableChoice;$('removeColumn').disabled=!selectedChoice;}
 function renderColumnLists(){
- const available=fieldOrder;
- $('availableColumns').innerHTML=available.map(k=>{const selected=visibleColumns.includes(k);return '<button type="button" class="columnChoice '+(availableChoice===k?'chosen ':'')+(selected?'inSelected':'')+'" data-available-choice="'+k+'" data-label="'+esc(fieldLabels[k])+'">'+esc(fieldLabels[k])+' <span>'+ (selected?'✓':'＋')+'</span></button>';}).join('')||'<p class="columnListEmpty">No columns available.</p>';
+ const available=fieldOrder.filter(k=>!visibleColumns.includes(k));
+ $('availableColumns').innerHTML=available.map(k=>'<button type="button" class="columnChoice '+(availableChoice===k?'chosen':'')+'" data-available-choice="'+k+'" data-label="'+esc(fieldLabels[k])+'">'+esc(fieldLabels[k])+' <span>＋</span></button>').join('')||'<p class="columnListEmpty">All columns are selected.</p>';
  $('selectedColumns').innerHTML=visibleColumns.map(k=>'<div class="selectedColumn" draggable="true" data-selected-column="'+k+'"><span class="dragHandle" aria-hidden="true">⠿</span><button type="button" class="columnChoice '+(selectedChoice===k?'chosen':'')+'" data-selected-choice="'+k+'" data-label="'+esc(fieldLabels[k])+'">'+esc(fieldLabels[k])+'</button></div>').join('')||'<p class="columnListEmpty">Choose columns from the available list.</p>';
  const query=$('columnSearch').value.trim().toLowerCase();$('availableColumns').querySelectorAll('[data-label]').forEach(el=>{el.hidden=!el.dataset.label.toLowerCase().includes(query);});
  updateColumnCount();renderRows();
@@ -186,22 +186,22 @@ function openColumns(){
  columnsBeforeEdit=[...visibleColumns];
  availableChoice='';selectedChoice='';$('columnSearch').value='';renderColumnLists();$('columnsDialog').showModal();
 }
-async function saveColumns(closeDialog=true,showToast=true){const selected=[...$('selectedColumns').querySelectorAll('[data-selected-column]')].map(el=>el.dataset.selectedColumn);try{const result=await api('/api/preferences','PUT',{columns:selected});visibleColumns=result.columns;if(closeDialog)$('columnsDialog').close();if(showToast)toast('Visible columns saved');}catch(err){if(showToast)toast(err.message);}}
-function persistColumns(){updateColumnCount();renderRows();saveColumns(false,false);}
+async function saveColumns(closeDialog=true,showToast=true){const selected=[...$('selectedColumns').querySelectorAll('[data-selected-column]')].map(el=>el.dataset.selectedColumn);if(selected.length<3){if(showToast)toast('Choose at least three columns');return;}try{const result=await api('/api/preferences','PUT',{columns:selected});visibleColumns=result.columns;if(closeDialog)$('columnsDialog').close();if(showToast)toast('Visible columns saved');}catch(err){if(showToast)toast(err.message);}}
 function cancelColumnEdit(){visibleColumns=[...columnsBeforeEdit];renderRows();}
 $('columnsForm').onsubmit=e=>{e.preventDefault();saveColumns();};
 $('columnSearch').oninput=renderColumnLists;
 $('availableColumns').addEventListener('click',e=>{const row=e.target.closest('[data-available-choice]');if(row){availableChoice=row.dataset.availableChoice;renderColumnLists();}});
-$('availableColumns').addEventListener('dblclick',e=>{const row=e.target.closest('[data-available-choice]');if(row&&!visibleColumns.includes(row.dataset.availableChoice)){visibleColumns.push(row.dataset.availableChoice);availableChoice='';renderColumnLists();persistColumns();}});
+$('availableColumns').addEventListener('dblclick',e=>{const row=e.target.closest('[data-available-choice]');if(row){visibleColumns.push(row.dataset.availableChoice);availableChoice='';renderColumnLists();}});
 $('selectedColumns').addEventListener('click',e=>{const row=e.target.closest('[data-selected-choice]');if(row){selectedChoice=row.dataset.selectedChoice;renderColumnLists();}});
-$('addColumn').onclick=()=>{if(!availableChoice||visibleColumns.includes(availableChoice))return;visibleColumns.push(availableChoice);availableChoice='';selectedChoice='';renderColumnLists();persistColumns();};
-$('removeColumn').onclick=()=>{if(!selectedChoice)return;visibleColumns=visibleColumns.filter(k=>k!==selectedChoice);selectedChoice='';availableChoice='';renderColumnLists();persistColumns();};
-$('resetColumns').onclick=()=>{visibleColumns=[...fieldOrder];availableChoice='';selectedChoice='';renderColumnLists();persistColumns();};
-$('clearColumns').onclick=()=>{if(!visibleColumns.length)return;visibleColumns=[];availableChoice='';selectedChoice='';renderColumnLists();persistColumns();};
+$('addColumn').onclick=()=>{if(!availableChoice)return;visibleColumns.push(availableChoice);availableChoice='';renderColumnLists();};
+$('removeColumn').onclick=()=>{if(!selectedChoice)return;visibleColumns=visibleColumns.filter(k=>k!==selectedChoice);selectedChoice='';renderColumnLists();};
+$('resetColumns').onclick=()=>{visibleColumns=[...fieldOrder];availableChoice='';selectedChoice='';renderColumnLists();};
+$('clearColumns').onclick=()=>{visibleColumns=[];availableChoice='';selectedChoice='';renderColumnLists();};
 $('selectedColumns').addEventListener('dragstart',e=>{const row=e.target.closest('.selectedColumn');if(!row)return;e.dataTransfer.effectAllowed='move';draggingColumn=row;row.classList.add('dragging');});
-$('selectedColumns').addEventListener('dragend',e=>{e.target.closest('.selectedColumn')?.classList.remove('dragging');if(draggingColumn){visibleColumns=[...$('selectedColumns').querySelectorAll('[data-selected-column]')].map(el=>el.dataset.selectedColumn);renderColumnLists();persistColumns();}draggingColumn=null;});
+$('selectedColumns').addEventListener('dragend',e=>{e.target.closest('.selectedColumn')?.classList.remove('dragging');if(draggingColumn){visibleColumns=[...$('selectedColumns').querySelectorAll('[data-selected-column]')].map(el=>el.dataset.selectedColumn);updateColumnCount();renderRows();}draggingColumn=null;});
 $('selectedColumns').addEventListener('dragover',e=>{if(!draggingColumn)return;e.preventDefault();const target=e.target.closest('.selectedColumn');if(!target||target===draggingColumn)return;const box=target.getBoundingClientRect(),after=e.clientY>box.top+box.height/2;$('selectedColumns').insertBefore(draggingColumn,after?target.nextSibling:target);});
-async function start(){try{const pref=await api('/api/preferences');if(Array.isArray(pref.columns))visibleColumns=pref.columns.filter(k=>fieldOrder.includes(k));await reload();$('dbLabel').textContent=window.localCustomerApi?'Browser database':'SQLite database';$('dbStatus').textContent='● Database connected';}catch(err){showError(err);}}
+async function start(){try{const pref=await api('/api/preferences');if(Array.isArray(pref.columns)&&pref.columns.length>=3)visibleColumns=pref.columns.filter(k=>fieldOrder.includes(k));await reload();$('dbLabel').textContent=window.cloudCustomerApi?'Shared Supabase database':window.localCustomerApi?'Browser database':'SQLite database';$('dbStatus').textContent=window.cloudCustomerApi?'● Shared database connected':'● Database connected';}catch(err){if(window.cloudCustomerApi&&/sign in/i.test(err.message))return;showError(err);}}
+window.addEventListener('cloudsignedin',()=>start());
 window.addEventListener('customerchange',()=>reload().catch(showError));
 if(!window.localCustomerApi&&location.protocol!=='file:'){const events=new EventSource('/api/events');events.onmessage=()=>reload().catch(showError);}
 start();

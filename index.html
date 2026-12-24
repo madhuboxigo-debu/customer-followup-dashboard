@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tag Desk | Customer dashboard</title><link rel="stylesheet" href="./style.css?v=columns3"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tag Desk | Customer dashboard</title><link rel="stylesheet" href="./style.css?v=columns2"></head>
 <body>
 <aside class="side"><div class="brand"><span class="mark">▦</span><div>Tag Desk<small>Customer tag workspace</small></div></div><div class="sidecaption">WORKSPACE</div>
 <nav id="nav"></nav><div class="sidecaption">DATA TOOLS</div><button id="sideImport">↑ &nbsp; Import data</button><button id="sideExport">↓ &nbsp; Export CSV</button><button id="clearAll" data-clear-all="1" class="dangerLink">⌫ &nbsp; Remove all data</button>
 <div class="sidebottom"><i></i><div>Customer database<small id="dbLabel">Connecting…</small></div></div></aside>
-<main><header><div class="crumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><div class="live" id="dbStatus">● &nbsp; Database</div></header>
+<main><header><div class="crumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><div class="headright"><div class="live" id="dbStatus">● &nbsp; Database</div><button id="cloudAccount" type="button">Account</button></div></header>
 <div class="content">
 <section class="hero"><div><div class="overline">CUSTOMER MANAGEMENT</div><h1 id="title">Customer overview</h1><p id="subtitle">Your customer portfolio by tag.</p></div><div class="heroactions"><button id="import">↑ Import data</button><button id="add" class="outline">＋ Add customer</button></div></section>
 <div id="error" class="warning" hidden></div>
@@ -24,7 +24,7 @@
 </div><div class="dialogfoot"><button type="button" data-close="customerDialog">Cancel</button><button class="mainbtn">Save customer</button></div></form></dialog>
 <dialog id="importDialog"><form id="importForm"><div class="dialoghead"><h2>Import customer data</h2><button type="button" data-close="importDialog">✕</button></div><div class="dialogbody"><p>Choose an Excel .xlsx or CSV file with a Name column. Select SOD or LOD below to assign that category to the sheet. Matching customers are updated using Contact ID, customer number, email or a unique name. Fields absent from the file are retained.</p><label class="filepick">Choose file<input id="file" type="file" accept=".xlsx,.csv"></label><div id="sheetChoices"></div><p id="preview" role="status"></p></div><div class="dialogfoot"><button type="button" data-close="importDialog">Cancel</button><button class="mainbtn" id="confirmImport" disabled>Import records</button></div></form></dialog>
 <dialog id="followDialog"><form id="followForm"><div class="dialoghead"><h2>Customer follow-up</h2><button type="button" data-close="followDialog">✕</button></div><div class="dialogbody"><h3 id="followName"></h3><label>Contact date<input id="contactDate" type="date" required></label><label>Follow-up remarks<textarea id="followRemarks" rows="4" required></textarea></label><label>Next follow-up date<input id="nextDate" type="date"></label><div id="history"></div></div><div class="dialogfoot"><button type="button" data-close="followDialog">Close</button><button class="mainbtn">Save follow-up</button></div></form></dialog>
-<div id="toast" role="status"></div><script src="./local.js?v=6"></script><script src="./importer.js?v=4"></script><script src="./app.js?v=columns3"></script>
+<div id="toast" role="status"></div><script src="./local.js?v=6"></script><script src="./importer.js?v=4"></script><script src="./cloud.js?v=1"></script><script src="./app.js?v=columns4"></script>
 </body></html>
 
 
