@@ -58,26 +58,39 @@
   if(/^\d+(\.\d+)?$/.test(v)&&Number(v)>1000&&Number(v)<100000)return new Date(Date.UTC(1899,11,30)+Math.floor(Number(v))*86400000).toISOString().slice(0,10);
   const d=new Date(v);return Number.isNaN(d.getTime())?'':d.toISOString().slice(0,10);
  }
- window.mapCustomerSheet=sheet=>{
+ function categoryValue(value){
+  const s=String(value||'').trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+  const match=s.match(/^(?:(?:in )?active )?(aod|sod|lod)$/);
+  return match?match[1].toUpperCase():s==='active'?'Active':'';
+ }
+ function namedCategory(value){
+  const s=String(value||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ');
+  const specific=s.match(/\b(aod|sod|lod)\b/i);
+  return specific?specific[1].toUpperCase():/\bactive\b/i.test(s)?'Active':'';
+ }
+ window.customerImportCategory=namedCategory;
+ window.mapCustomerSheet=(sheet,fileName='')=>{
   const index=sheet.rows.findIndex(row=>row.some(v=>aliases.name.includes(norm(v))));
   if(index<0)return {records:[],error:'No Customer Name header found.'};
   const head=sheet.rows[index].map(norm),map={};
   for(const k of Object.keys(aliases))map[k]=head.findIndex(h=>aliases[k].includes(h));
-  const sheetName=sheet.name.trim().toLowerCase();
-  const legacySheet=/^active( aod)?$/i.test(sheetName)?(sheetName==='active aod'?'AOD':'Active'):/^in active sod$/i.test(sheetName)?'SOD':/^in active lod$/i.test(sheetName)?'LOD':'';
+  const sheetCategory=namedCategory(sheet.name)||namedCategory(fileName);
   const records=sheet.rows.slice(index+1).filter(r=>String(r[map.name]||'').trim()).map(r=>{
    const get=k=>String(r[map[k]]??'').trim();
    let followups=[];try{const parsed=JSON.parse(get('followups')||'[]');if(Array.isArray(parsed))followups=parsed;}catch{}
-   const allowed=['Active','AOD','SOD','LOD'];
-   const rawCategory=get('category')||get('status');
-   const category=allowed.find(x=>x.toLowerCase()===rawCategory.toLowerCase())||legacySheet||'';
+   const category=categoryValue(get('category'))||categoryValue(get('invoiceStatus'));
    const validInvoice=['Paid','Sent','Overdue','Void'];
    const invoiceStatus=validInvoice.find(x=>x.toLowerCase()===get('invoiceStatus').toLowerCase())||'';
    const amount=k=>Number(get(k).replace(/[^\d.-]/g,''))||0;
    const tagText=get('tags');
-   const categoryFromTags=tagText.split(',').map(t=>t.trim()).map(t=>t.toLowerCase()).find(t=>['active','aod','sod','lod','active aod','in active sod','in active lod'].includes(t));
-   const inferred=categoryFromTags==='active aod'?'AOD':categoryFromTags==='in active sod'?'SOD':categoryFromTags==='in active lod'?'LOD':categoryFromTags?categoryFromTags[0].toUpperCase()+categoryFromTags.slice(1):'';
-   return {name:get('name'),number:get('number')||get('contactId'),contactId:get('contactId'),balance:amount('balance'),receivables:amount('receivables'),unusedCredits:amount('unusedCredits'),category:category||inferred||'Active',invoiceStatus,tags:tagText,email:get('email'),phone:get('phone'),collectionExecutive:get('collectionExecutive'),moveIn:dateValue(get('moveIn')),lastInvoice:dateValue(get('lastInvoice')),remarks:get('remarks'),followups:JSON.stringify(followups),nextFollowUp:dateValue(get('nextFollowUp'))};
+   const tagCategories=tagText.split(',').map(categoryValue).filter(Boolean);
+   const inferred=tagCategories.find(x=>x!=='Active')||tagCategories[0]||'';
+   const resolved=category||sheetCategory||inferred;
+   const provided=Object.keys(map).filter(k=>map[k]>=0&&!['category','invoiceStatus','followups'].includes(k));
+   if(resolved)provided.push('category');
+   if(invoiceStatus)provided.push('invoiceStatus');
+   if(map.followups>=0)provided.push('followups');
+   return {name:get('name'),number:get('number')||get('contactId'),contactId:get('contactId'),balance:amount('balance'),receivables:amount('receivables'),unusedCredits:amount('unusedCredits'),category:resolved||'Active',invoiceStatus,tags:tagText,email:get('email'),phone:get('phone'),collectionExecutive:get('collectionExecutive'),moveIn:dateValue(get('moveIn')),lastInvoice:dateValue(get('lastInvoice')),remarks:get('remarks'),followups:JSON.stringify(followups),nextFollowUp:dateValue(get('nextFollowUp')),_provided:provided};
   });
   return {records};
  };
