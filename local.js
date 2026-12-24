@@ -2,14 +2,14 @@
  let dbPromise;
  function db(){
   if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
-   const request=indexedDB.open('CustomerFollowupDashboard',3);
+   const request=indexedDB.open('CustomerFollowupDashboard',4);
    request.onupgradeneeded=e=>{
     if(e.oldVersion===0){request.result.createObjectStore('customers',{keyPath:'id',autoIncrement:true});return;}
     const store=request.transaction.objectStore('customers'),cursor=store.openCursor();
     cursor.onsuccess=()=>{
      const row=cursor.result;if(!row)return;const c=row.value;
      const tags=String(c.tags||'').split(',').map(t=>t.trim()).filter(Boolean),legacy=String(c.status||'').trim();
-     const categoryOf=v=>{const m=String(v||'').trim().match(/^(?:(?:in )?active )?(aod|sod|lod)$/i);return m?m[1].toUpperCase():'';};
+     const categoryOf=v=>{const m=String(v||'').trim().replace(/[_-]+/g,' ').replace(/\s+/g,' ').match(/^(?:(?:in )?active )?(aod|sod|lod)$/i);return m?m[1].toUpperCase():'';};
      if(e.oldVersion<2){
       if(categoryOf(legacy))c.category=categoryOf(legacy);
       const status=['Paid','Sent','Overdue','Void'].find(x=>x.toLowerCase()===legacy.toLowerCase());if(status)c.invoiceStatus=status;
